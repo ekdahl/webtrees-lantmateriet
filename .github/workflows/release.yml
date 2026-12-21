@@ -1,0 +1,52 @@
+name: Create Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  create_release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read version from Lantmateriet.php
+        id: ver
+        run: |
+          if [ ! -f Lantmateriet.php ]; then
+            echo "Lantmateriet.php not found" >&2
+            exit 1
+          fi
+          VERSION=$(sed -n "s/.*CUSTOM_VERSION *= *'\([^']*\)'.*/\1/p" Lantmateriet.php)
+          if [ -z "$VERSION" ]; then
+            echo "Could not parse version from Lantmateriet.php" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Create zip artifact
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          ARCHIVE="webtrees-lantmateriet-${VERSION}.zip"
+          git archive --format=zip --prefix="webtrees-lantmateriet/" \
+            -o "$ARCHIVE" HEAD -- . ':(exclude).github/**' ':(exclude)latest-version.txt'
+          if [ ! -s "$ARCHIVE" ]; then
+            echo "Failed to create release archive" >&2
+            exit 1
+          fi
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          gh release create "$VERSION" "$ARCHIVE" \
+            --draft \
+            --generate-notes \
+            --title "$VERSION" \
+            --target "$GITHUB_SHA"
